@@ -1,0 +1,202 @@
+COMANDOS DE VERIFICACIÓN REDIS Y REDIS-SENTINEL
+================================================
+VIP: 192.168.20.231
+Puerto Redis: 6379
+Puerto Sentinel: 26379
+Contraseña: redis123
+
+VERIFICACIÓN REDIS (VIP):
+--------------------------
+# Ping básico
+redis-cli -h 192.168.20.231 -p 6379 -a redis123 --no-auth-warning ping
+
+# Verificar rol (master/replica)
+redis-cli -h 192.168.20.231 -p 6379 -a redis123 --no-auth-warning role
+
+# Información de replicación
+redis-cli -h 192.168.20.231 -p 6379 -a redis123 --no-auth-warning INFO replication
+
+# Información de replicación (solo campos clave)
+redis-cli -h 192.168.20.231 -p 6379 -a redis123 --no-auth-warning INFO replication | grep -E "role:|connected_slaves:|slave[0-9]:|master_repl_offset:|lag="
+
+# Información del servidor
+redis-cli -h 192.168.20.231 -p 6379 -a redis123 --no-auth-warning INFO server
+
+# Estadísticas de memoria
+redis-cli -h 192.168.20.231 -p 6379 -a redis123 --no-auth-warning INFO memory
+
+# Probar escritura
+redis-cli -h 192.168.20.231 -p 6379 -a redis123 --no-auth-warning SET test "valor"
+
+# Probar lectura
+redis-cli -h 192.168.20.231 -p 6379 -a redis123 --no-auth-warning GET test
+
+# Eliminar clave de prueba
+redis-cli -h 192.168.20.231 -p 6379 -a redis123 --no-auth-warning DEL test
+
+# Ver todas las claves (cuidado en producción)
+redis-cli -h 192.168.20.231 -p 6379 -a redis123 --no-auth-warning KEYS "*"
+
+# Conectar interactivamente
+redis-cli -h 192.168.20.231 -p 6379 -a redis123 --no-auth-warning
+
+
+VERIFICACIÓN REDIS-SENTINEL (VIP):
+-----------------------------------
+# Obtener información del master
+redis-cli -h 192.168.20.231 -p 26379 --no-auth-warning SENTINEL get-master-addr-by-name mymaster
+
+# Estado de Sentinel
+redis-cli -h 192.168.20.231 -p 26379 --no-auth-warning SENTINEL masters
+
+# Información de replicas
+redis-cli -h 192.168.20.231 -p 26379 --no-auth-warning SENTINEL replicas mymaster
+
+# Información de sentinels
+redis-cli -h 192.168.20.231 -p 26379 --no-auth-warning SENTINEL sentinels mymaster
+
+# Estado del master
+redis-cli -h 192.168.20.231 -p 26379 --no-auth-warning SENTINEL master mymaster
+
+# Verificar si está en modo sentinel
+redis-cli -h 192.168.20.231 -p 26379 --no-auth-warning INFO sentinel
+
+
+VERIFICACIÓN DE RED Y VIP:
+--------------------------
+# Verificar que la VIP está asignada
+ip addr show | grep 192.168.20.231
+
+# Ping a la VIP
+ping -c 3 192.168.20.231
+
+# Verificar puertos abiertos
+ss -tulpn | grep -E "6379|26379"
+
+# Verificar conexiones activas
+ss -tn | grep -E "6379|26379"
+
+
+VERIFICACIÓN DE SERVICIOS:
+--------------------------
+# Estado de Redis
+systemctl status redis
+
+# Estado de Redis-Sentinel
+systemctl status redis-sentinel
+
+# Estado de Keepalived
+systemctl status keepalived
+
+# Ver logs de Redis
+journalctl -u redis -n 50 --no-pager
+
+# Ver logs de Sentinel
+journalctl -u redis-sentinel -n 50 --no-pager
+
+# Ver logs de Keepalived
+journalctl -u keepalived -n 50 --no-pager
+
+# Ver log de notify_redis
+cat /var/log/keepalived-redis.log
+
+
+INTERPRETACIÓN DE INFO REPLICATION:
+------------------------------------
+# Ejemplo de salida esperada:
+# role:master                    -> Este nodo es master
+# connected_slaves:2             -> Tiene 2 replicas conectadas
+# slave0:ip=192.168.20.142       -> Primera replica (IP)
+# slave1:ip=192.168.20.139       -> Segunda replica (IP)
+# state=online                   -> Replica está online y sincronizada
+# lag=1                          -> Lag de 1 segundo (bueno, < 10 es aceptable)
+# master_repl_offset:113525      -> Offset de replicación del master
+# 
+# Valores importantes:
+# - lag=0 o lag=1: Excelente, replicación en tiempo real
+# - lag>10: Replicación con retraso, revisar red o carga
+# - state=online: Replica sincronizada correctamente
+# - state=wait_bgsave: Esperando guardado en disco
+# - state=send_bulk: Enviando datos iniciales
+
+# Verificar que todas las replicas están online
+redis-cli -h 192.168.20.231 -p 6379 -a redis123 --no-auth-warning INFO replication | grep "state=online" | wc -l
+
+# Verificar lag de replicas (debe ser < 10)
+redis-cli -h 192.168.20.231 -p 6379 -a redis123 --no-auth-warning INFO replication | grep "lag="
+
+
+COMANDOS COMBINADOS (RESUMEN):
+------------------------------
+# Verificación rápida completa
+echo "=== REDIS ===" && redis-cli -h 192.168.20.231 -p 6379 -a redis123 --no-auth-warning INFO replication | grep -E "role|master_host|connected_slaves" && echo "=== SENTINEL ===" && redis-cli -h 192.168.20.231 -p 26379 --no-auth-warning SENTINEL get-master-addr-by-name mymaster && echo "=== VIP ===" && ip addr show | grep 192.168.20.231
+
+
+VERIFICACIÓN DE POLÍTICAS SELINUX (audit2allow):
+-------------------------------------------------
+# Ver estado de SELinux
+getenforce
+
+# Ver modo de SELinux (Enforcing/Permissive/Disabled)
+sestatus
+
+# Listar todos los módulos SELinux instalados
+semodule -l
+
+# Verificar si el módulo keepalived_redis está instalado
+semodule -l | grep keepalived_redis
+
+# Ver información detallada del módulo instalado
+semodule -lfull | grep keepalived_redis
+
+# Ver los AVC (Access Vector Cache) denegados recientes relacionados con redis/keepalived
+ausearch -m avc -ts recent 2>/dev/null | grep -E "(redis-cli|keepalived|redis_port_t)"
+
+# Ver todos los AVC denegados recientes
+ausearch -m avc -ts recent 2>/dev/null
+
+# Ver AVC desde una fecha/hora específica (últimas 2 horas)
+ausearch -m avc -ts 2h 2>/dev/null
+
+# Ver AVC desde hoy
+ausearch -m avc -ts today 2>/dev/null
+
+# Ver los AVC que se usaron para generar el módulo (formato legible)
+ausearch -m avc -ts recent 2>/dev/null | grep -E "(redis-cli|keepalived|redis_port_t)" | audit2allow
+
+# Ver el contenido del módulo generado (si aún existe el archivo .te)
+cat keepalived_redis.te 2>/dev/null || echo "Archivo .te no encontrado (fue eliminado después de la instalación)"
+
+
+
+# Método 1: Regenerar desde AVC de hoy
+ausearch -m avc -ts today 2>/dev/null | grep -E "(redis-cli|keepalived|redis_port_t)" | audit2allow -M keepalived_redis_hoy
+cat keepalived_redis_hoy.te
+rm -f keepalived_redis_hoy.* 2>/dev/null
+
+# Generar y ver el módulo sin instalarlo (para revisar qué se generaría)
+ausearch -m avc -ts recent 2>/dev/null | grep -E "(redis-cli|keepalived|redis_port_t)" | audit2allow -M keepalived_redis_test
+cat keepalived_redis_test.te 2>/dev/null
+rm -f keepalived_redis_test.* 2>/dev/null
+
+# Ver el contenido del módulo compilado (.pp) si existe
+semodule -E keepalived_redis 2>/dev/null || echo "No se puede extraer el módulo instalado"
+
+# Ver logs de auditoría relacionados con redis y keepalived
+ausearch -k redis 2>/dev/null | head -50
+ausearch -k keepalived 2>/dev/null | head -50
+
+# Ver AVC denegados con formato más detallado
+ausearch -m avc -ts recent 2>/dev/null | grep -E "(redis-cli|keepalived|redis_port_t)" | ausearch -i
+
+# Verificar si hay nuevos AVC denegados después de aplicar el módulo
+ausearch -m avc -ts recent 2>/dev/null | grep -E "(redis-cli|keepalived|redis_port_t)" | wc -l
+
+# Ver el resumen de permisos que el módulo otorga (si se regenera)
+ausearch -m avc -ts recent 2>/dev/null | grep -E "(redis-cli|keepalived|redis_port_t)" | audit2allow -w
+
+# Verificar si el módulo está activo probando la conexión
+# Si no hay AVC nuevos, el módulo está funcionando correctamente
+/etc/keepalived/chk_redis.sh 127.0.0.1 6379
+ausearch -m avc -ts recent 2>/dev/null | grep -E "(redis-cli|keepalived|redis_port_t)" | tail -5
+

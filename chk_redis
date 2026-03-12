@@ -1,0 +1,16 @@
+#!/bin/bash
+#VARIABLE
+REDIS_PASSWORD_FILE="/etc/keepalived/redis.pass"
+if [ -f "$REDIS_PASSWORD_FILE" ]; then
+    REDIS_PASSWORD=$(cat "$REDIS_PASSWORD_FILE" | tr -d '\n\r')
+else
+    exit 1
+fi
+wolfen=$(redis-cli -h 127.0.0.1 -p 6379 -a "$REDIS_PASSWORD" --no-auth-warning info replication | sed -n "2p" | tr -d '\r')
+if
+  [ "$wolfen" = "role:master" ]
+then
+ exit 0
+else
+ exit 1
+fi
